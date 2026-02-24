@@ -1,6 +1,11 @@
 "use client";
+
 import { useState, useEffect, useRef, useCallback } from "react";
 
+import GamificationBar from "./GamificationBar";
+import GamificationDrawer from "./GamificationDrawer";
+import GamificationPanel from "./GamificationPanel";
+// (pode remover o GamificationPanel daqui se você for usar o Drawer + Bar)
 // ============================================================
 // SANITIZAÇÃO
 // ============================================================
@@ -945,33 +950,182 @@ function Dashboard({ideas,loading,currentSearch,onNewSearch,ingestRawData,onView
   );
 }
 
+function MissionsPanel() {
+  const [game, setGame] = useState(null);
+
+  useEffect(() => {
+    // Carrega o estado e garante as missões do dia
+    const st = ensureTodayMissions(loadState());
+    setGame(st);
+    saveState(st);
+  }, []);
+
+  if (!game) {
+    return (
+      <div className="text-slate-300 text-sm">
+        Carregando progresso...
+      </div>
+    );
+  }
+
+  const total = game.missions?.length || 0;
+  const done = game.missions?.filter((m) => m.done).length || 0;
+
+  const toggleMission = (id) => {
+    const next = {
+      ...game,
+      missions: (game.missions || []).map((m) => {
+        if (m.id !== id) return m;
+        const nowDone = !m.done;
+
+        // XP simples (você pode ajustar depois)
+        const xpDelta = nowDone ? (m.xp || 25) : -(m.xp || 25);
+
+        return { ...m, done: nowDone };
+      }),
+    };
+
+    // recalcula xp total (simples)
+    const earned = (next.missions || []).reduce((acc, m) => acc + (m.done ? (m.xp || 25) : 0), 0);
+
+    // mantém level/xp de um jeito simples
+    const level = Math.max(1, Math.floor(earned / 100) + 1);
+    const xp = earned % 100;
+
+    next.level = level;
+    next.xp = xp;
+
+    setGame(next);
+    saveState(next);
+  };
+
+  return (
+    <div className="text-slate-200">
+      <div className="mb-4">
+        <div className="text-xs uppercase tracking-widest text-slate-500 font-black">
+          Missões de hoje
+        </div>
+        <div className="mt-2 flex items-center gap-2 flex-wrap">
+          <span className="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold">
+            ✅ {done}/{total}
+          </span>
+          <span className="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold">
+            Lvl {game.level || 1}
+          </span>
+          <span className="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold">
+            XP {game.xp || 0}/100
+          </span>
+          <span className="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold">
+            🔥 Streak {game.streak || 0}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {(game.missions || []).map((m) => (
+          <button
+            key={m.id}
+            onClick={() => toggleMission(m.id)}
+            className={`w-full text-left p-3 rounded-xl border transition-all ${
+              m.done
+                ? "bg-emerald-500/10 border-emerald-500/30"
+                : "bg-slate-900/40 border-slate-700 hover:border-slate-500"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-white">
+                  {m.title || m.name || "Missão"}
+                </div>
+                {m.desc && (
+                  <div className="text-xs text-slate-400 mt-0.5">
+                    {m.desc}
+                  </div>
+                )}
+              </div>
+              <div className="text-xs font-black text-slate-300">
+                +{m.xp || 25}xp {m.done ? "✓" : ""}
+              </div>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-4 text-xs text-slate-500">
+        Dica: isso fica salvo no navegador (localStorage).
+      </div>
+    </div>
+  );
+}
+
 // ============================================================
 // APP ROOT
 // ============================================================
-export default function ViralScriptIA(){
-  const{ideas,loading,currentSearch,loadingStep,searchIdeas,ingestRawData,reset}=useViralEngine();
-  const[screen,setScreen]=useState("search"); // search | generating | dashboard | script
-  const[pendingSubject,setPendingSubject]=useState("");
-  const[activeIdea,setActiveIdea]=useState(null);
+export default function ViralScriptIA() {
+  const { ideas, loading, currentSearch, loadingStep, searchIdeas, ingestRawData, reset } = useViralEngine();
 
-  const handleSearch=useCallback(async(nicheLabel,customSubject)=>{
-    setPendingSubject(customSubject||nicheLabel);
+  const [screen, setScreen] = useState("search"); // search | generating | dashboard | script
+  const [pendingSubject, setPendingSubject] = useState("");
+  const [activeIdea, setActiveIdea] = useState(null);
+
+  // ✅ controla abrir/fechar o drawer
+  const [missionsOpen, setMissionsOpen] = useState(false);
+
+  const handleSearch = useCallback(async (nicheLabel, customSubject) => {
+    setPendingSubject(customSubject || nicheLabel);
     setScreen("generating");
-    await searchIdeas(nicheLabel,customSubject);
+    await searchIdeas(nicheLabel, customSubject);
     setScreen("dashboard");
-  },[searchIdeas]);
+  }, [searchIdeas]);
 
-  const handleNewSearch=useCallback(()=>{reset();setScreen("search");setPendingSubject("");setActiveIdea(null);},[reset]);
+  const handleNewSearch = useCallback(() => {
+    reset();
+    setScreen("search");
+    setPendingSubject("");
+    setActiveIdea(null);
+  }, [reset]);
 
-  const handleViewScript=useCallback((idea)=>{setActiveIdea(idea);setScreen("script");},[]);
-  const handleBackFromScript=useCallback(()=>{setActiveIdea(null);setScreen("dashboard");},[]);
+  const handleViewScript = useCallback((idea) => {
+    setActiveIdea(idea);
+    setScreen("script");
+  }, []);
 
-  return(
+  const handleBackFromScript = useCallback(() => {
+    setActiveIdea(null);
+    setScreen("dashboard");
+  }, []);
+
+  return (
     <>
-      {screen==="search"     &&<SearchScreen onSearch={handleSearch}/>}
-      {screen==="generating" &&<GeneratingLoader subject={pendingSubject} currentStep={loadingStep}/>}
-      {screen==="dashboard"  &&<Dashboard ideas={ideas} loading={loading} currentSearch={currentSearch} onNewSearch={handleNewSearch} ingestRawData={ingestRawData} onViewScript={handleViewScript}/>}
-      {screen==="script"     &&activeIdea&&<ScriptPage idea={activeIdea} onBack={handleBackFromScript}/>}
+      {/* ✅ Barra sempre no topo (visual premium) */}
+      <GamificationBar onOpen={() => setMissionsOpen(true)} />
+
+      {/* ✅ Drawer lateral que abre ao clicar na barra */}
+      <GamificationDrawer open={missionsOpen} onClose={() => setMissionsOpen(false)}>
+        <GamificationPanel />
+      </GamificationDrawer>
+
+      {/* ✅ Telas do app */}
+      {screen === "search" && <SearchScreen onSearch={handleSearch} />}
+
+      {screen === "generating" && (
+        <GeneratingLoader subject={pendingSubject} currentStep={loadingStep} />
+      )}
+
+      {screen === "dashboard" && (
+        <Dashboard
+          ideas={ideas}
+          loading={loading}
+          currentSearch={currentSearch}
+          onNewSearch={handleNewSearch}
+          ingestRawData={ingestRawData}
+          onViewScript={handleViewScript}
+        />
+      )}
+
+      {screen === "script" && activeIdea && (
+        <ScriptPage idea={activeIdea} onBack={handleBackFromScript} />
+      )}
     </>
   );
 }
